@@ -17,6 +17,10 @@ use crate::slab_storage::SlabStorage;
 pub struct SlabDataOperator {
     storage: SlabStorage,
     gf256: Option<GF256>,
+
+    low_tables: Option<Box<[[u8; 32]; 256]>>,
+    high_tables: Option<Box<[[u8; 32]; 256]>>,
+
     kernel: &'static dyn GfBlockKernel,
 }
 
@@ -42,11 +46,46 @@ impl SlabDataOperator {
         gf256: Option<GF256>,
         kernel: &'static dyn GfBlockKernel,
     ) -> Self {
-        Self {
-            storage: SlabStorage::new(vector_len),
-            gf256,
-            kernel,
+        if gf256.is_some() && kernel.kernel_kind().is_simd() {
+            let (low_tables, high_tables) = 
+                Self::build_mul_shuffle_table(gf256.as_ref().unwrap());
+            Self {
+                storage: SlabStorage::new(vector_len),
+                gf256,
+                low_tables: Some(low_tables),
+                high_tables: Some(high_tables),
+                kernel,
+            }
+        } else {
+            Self {
+                storage: SlabStorage::new(vector_len),
+                gf256,
+                low_tables: None,
+                high_tables: None,
+                kernel,
+            }
         }
+    }
+
+    fn build_mul_shuffle_table(gf: &GF256) -> (Box<[[u8; 32]; 256]>, Box<[[u8; 32]; 256]>) {
+        let mut low_tables = Box::new([[0u8; 32]; 256]);
+        let mut high_tables = Box::new([[0u8; 32]; 256]);
+        for scalar in 0..256 {
+            for j in 0..16 {
+                let low =
+                    gf.mul_lookup(scalar as u8, j as u8);
+
+                let high =
+                    gf.mul_lookup(scalar as u8, (j as u8) << 4);
+
+                low_tables[scalar][j] = low;
+                low_tables[scalar][j + 16] = low;
+
+                high_tables[scalar][j] = high;
+                high_tables[scalar][j + 16] = high;
+            }
+        }
+        (low_tables, high_tables)
     }
 
     #[must_use]
@@ -76,8 +115,24 @@ impl SlabDataOperator {
             .as_ref()
             .expect("GF(256) is not set on SlabDataOperator");
         let slot = self.storage.slot_for_id(vector_id);
+        
+        // alpha 本身也是一个 scalar
+        let alpha = gf.primitive_element() as usize;
+        // 不复制、不生成新表，只取得现有表中 alpha 对应行的引用
+        let shuffle_tables = match (
+            self.low_tables.as_ref(),
+            self.high_tables.as_ref(),
+        ) {
+            (Some(low_tables), Some(high_tables)) => Some((
+                &low_tables[alpha],
+                &high_tables[alpha],
+            )),
+            // Portable 或没有生成缓存表
+            _ => None,
+        };
+
         self.kernel
-            .mul_alpha_inplace(gf, self.storage.slot_slice_mut(slot));
+            .mul_alpha_inplace(gf, self.storage.slot_slice_mut(slot), shuffle_tables);
     }
 
     fn multiply_scalar(&mut self, scalar: u8, vector_id: usize) {
@@ -90,8 +145,20 @@ impl SlabDataOperator {
                     .gf256
                     .as_ref()
                     .expect("GF(256) is not set on SlabDataOperator");
+                
+                let shuffle_table = match (
+                    self.low_tables.as_ref(),
+                    self.high_tables.as_ref(),
+                ) {
+                    (Some(low_tables), Some(high_tables)) => Some((
+                        &low_tables[scalar as usize],
+                        &high_tables[scalar as usize],
+                    )),
+                    _ => None,
+                };
+                
                 self.kernel
-                    .mul_scalar_inplace(gf, self.storage.slot_slice_mut(slot), scalar);
+                    .mul_scalar_inplace(gf, self.storage.slot_slice_mut(slot), scalar, shuffle_table);
             }
         }
     }
@@ -112,17 +179,22 @@ impl SlabDataOperator {
                 let s0 = list_id[0];
                 let s1 = list_id[1];
                 if s0 == s1 {
-                    if let Some(src_slot) = self.storage.slot_for_id_opt(s0) {
-                        if src_slot != target_slot {
-                            let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
-                            self.kernel.xor_inplace(dst, src);
-                        }
-                    }
+                    // if let Some(src_slot) = self.storage.slot_for_id_opt(s0) {
+                    //     if src_slot != target_slot {
+                    //         let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
+                    //         self.kernel.xor_inplace(dst, src);
+                    //     }
+                    // }
+                    //正常来说同id->同slot->会互相抵消，所以不需要做任何操作
                     return;
                 }
                 let s0_slot = self.storage.slot_for_id_opt(s0);
                 let s1_slot = self.storage.slot_for_id_opt(s1);
                 if let (Some(s0_slot), Some(s1_slot)) = (s0_slot, s1_slot) {
+                    if s0_slot == s1_slot {
+                        return;
+                    }
+                    //如果s0_slot==s1_slot，那么同id->同slot->会互相抵消，所以不需要做任何操作
                     if s0_slot == target_slot {
                         let (dst, src) = self.storage.get_pair_mut(target_slot, s1_slot);
                         self.kernel.xor_inplace(dst, src);
@@ -130,7 +202,9 @@ impl SlabDataOperator {
                         let (dst, src) = self.storage.get_pair_mut(target_slot, s0_slot);
                         self.kernel.xor_inplace(dst, src);
                     } else {
-                        self.storage.xor_two_slots(target_slot, s0_slot, s1_slot);
+                        // self.storage.xor_two_slots(target_slot, s0_slot, s1_slot);
+                        let (dst, src0, src1) = self.storage.get_triple_mut(target_slot, s0_slot, s1_slot);
+                        self.kernel.xor_2_inplace(dst, src0, src1);
                     }
                 }
             }
@@ -138,13 +212,40 @@ impl SlabDataOperator {
                 let s0 = list_id[0];
                 let s1 = list_id[1];
                 let s2 = list_id[2];
+                //这里可能得加一段s0,s1,s2是否不相等的判断，但由于逻辑太复杂并且与下文重复也可以不加
                 if let (Some(s0_slot), Some(s1_slot), Some(s2_slot)) = (
                     self.storage.slot_for_id_opt(s0),
                     self.storage.slot_for_id_opt(s1),
                     self.storage.slot_for_id_opt(s2),
                 ) {
-                    self.storage
-                        .xor_three_slots(target_slot, s0_slot, s1_slot, s2_slot);
+                    //这里得加一段三个slots是否不相等的判断
+                    let slots = [target_slot, s0_slot, s1_slot, s2_slot];
+                    if slots
+                        .iter()
+                        .any(|&s| slots.iter().filter(|&&t| t == s).count() > 1)
+                    {
+                        // Overlap or duplicate: fall back to sequential XOR.
+                        if target_slot != s0_slot {
+                            let (dst, src) = self.storage.get_pair_mut(target_slot, s0_slot);
+                            self.kernel.xor_inplace(dst, src);
+                        }
+                        if target_slot != s1_slot {
+                            let (dst, src) = self.storage.get_pair_mut(target_slot, s1_slot);
+                            self.kernel.xor_inplace(dst, src);
+                        }
+                        if target_slot != s2_slot {
+                            let (dst, src) = self.storage.get_pair_mut(target_slot, s2_slot);
+                            self.kernel.xor_inplace(dst, src);
+                        }
+                        return;
+                    }
+
+                    // self.storage
+                    //     .xor_three_slots(target_slot, s0_slot, s1_slot, s2_slot);
+                    let (dst, src0, src1, src2) =
+                        self.storage
+                            .get_quad_mut(target_slot, s0_slot, s1_slot, s2_slot);
+                    self.kernel.xor_3_inplace(dst, src0, src1, src2);
                 }
             }
             _ => {
@@ -176,7 +277,8 @@ impl SlabDataOperator {
         let target_slot = self.storage.slot_for_id(target_id);
         let src_slot = self.storage.slot_for_id(source_id);
         match scalar {
-            0 => self.storage.slot_slice_mut(target_slot).fill(0),
+            // 0 => self.storage.slot_slice_mut(target_slot).fill(0),
+            0 => {},
             1 => self.add_to_vector(&[source_id], target_id),
             _ => {
                 let gf = self
@@ -190,7 +292,18 @@ impl SlabDataOperator {
                     }
                 } else {
                     let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
-                    self.kernel.mul_add_inplace(gf, dst, src, scalar);
+
+                    let shuffle_table = match (
+                        self.low_tables.as_ref(),
+                        self.high_tables.as_ref(),
+                    ) {
+                        (Some(low_tables), Some(high_tables)) => Some((
+                            &low_tables[scalar as usize],
+                            &high_tables[scalar as usize],
+                        )),
+                        _ => None,
+                    };
+                    self.kernel.mul_add_inplace(gf, dst, src, scalar, shuffle_table);
                 }
             }
         }
@@ -213,6 +326,8 @@ impl DataOperator for SlabDataOperator {
     fn config_finite_field(&mut self, pp: u16) {
         if pp == GF2_FIELD_POLY {
             self.gf256 = None;
+            self.low_tables = None;
+            self.high_tables = None;
             return;
         }
         if self
@@ -223,6 +338,12 @@ impl DataOperator for SlabDataOperator {
             return;
         }
         self.gf256 = Some(GF256::new_with_primitive_polynomial(pp));
+        if self.kernel.kernel_kind().is_simd() {
+            let (low_tables, high_tables) = 
+                Self::build_mul_shuffle_table(self.gf256.as_ref().unwrap());
+            self.low_tables = Some(low_tables);
+            self.high_tables = Some(high_tables);
+        }
     }
 
     fn config_finite_field_from(&mut self, gf: &GF256) {
@@ -233,6 +354,14 @@ impl DataOperator for SlabDataOperator {
         {
             return;
         }
+
+        if self.kernel.kernel_kind().is_simd() {
+            let (low_tables, high_tables) = 
+                Self::build_mul_shuffle_table(&gf);
+            self.low_tables = Some(low_tables);
+            self.high_tables = Some(high_tables);
+        }
+        
         self.gf256 = Some(gf.clone());
     }
 
