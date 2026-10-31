@@ -20,12 +20,14 @@ See the [GitHub repository](https://github.com/shhyang/fountain_operators) for d
 
 ## Dependency
 
-Requires **`fountain_engine` 2.0** (Git distribution only):
+Requires **`fountain_engine` 2.1+**:
 
 ```toml
 [dependencies]
-fountain_engine = "2.0.0"
-fountain_operators = { git = "https://github.com/shhyang/fountain_operators", features = ["simd"] }
+fountain_engine = "2.1.0"
+fountain_operators = "2.0.0"
+# optional:
+# fountain_operators = { version = "2.0.0", features = ["simd"] }
 ```
 
 ## Usage
@@ -118,8 +120,13 @@ cargo run --example raptor_10_performance --release
 
 Each example builds operator factories for `VecDataOperater`, `SlabDataOperator`, and `SimdDataOperator`, then prints a comparison table via `print_real_symbol_benchmark_table`. See the example sources for `OperatorFactory` wiring and `RealSymbolBenchConfig` setup.
 
-**Note:** These crates depend on `fountain_engine` **2.0+**, `fountain_utility` **2.0+**, and the matching scheme crate on Crates.io. The operators crate remains **experimental**; API may change.
+**Note:** These crates depend on `fountain_engine` **2.1+**, `fountain_utility` **2.0+** (EncodingPlan / 2.1 utility comes later), and the matching scheme crate. The operators crate remains **experimental**; API may change.
 
 ## License
 
-MIT
+MIT License. See [LICENSE](LICENSE).
+
+AI / machine-learning training on this code requires a separate license
+from the copyright holder; see [NOTICE](NOTICE). That notice does not
+change the MIT grant for ordinary use, modification, and redistribution.
+

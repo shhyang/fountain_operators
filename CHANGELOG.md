@@ -2,6 +2,27 @@
 
 All notable changes to the [`fountain_operators`](https://github.com/shhyang/fountain_operators) library are documented here.
 
+## [2.0.0] - 2026-10-31
+
+### Added
+
+- **`Operation` N/range support** in `SlabDataOperator` / `SimdDataOperator`:
+  `EnsureZeroRange`, `MoveToN`, `CopyToN` (and matching `DataOperator` helpers).
+- Live-set tracking and JSON trace mapping for the new ops (`operator_testing`,
+  `trace_format`).
+- **`NOTICE`**: AI / ML training requires a separate written license (soft notice;
+  does not modify the MIT grant). Packaged via `include`.
+
+### Changed
+
+- **`fountain_engine` dependency** bumped to **2.1.0**.
+- README: crates.io-oriented dependency snippet; license + NOTICE blurb.
+
+### Notes
+
+- Intended for crates.io after `fountain_engine` 2.1.0 is published.
+- Monorepo-only GF(256) shuffle-LUT kernel work remains out of this release.
+
 ## [1.1.0] - 2026-07-17
 
 ### Changed

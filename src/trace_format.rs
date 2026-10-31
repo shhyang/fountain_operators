@@ -16,6 +16,10 @@ pub enum OperationJson {
     EnsureZero {
         list_id: Vec<usize>,
     },
+    EnsureZeroRange {
+        start: usize,
+        end: usize,
+    },
     MultiplyAlpha {
         id: usize,
     },
@@ -40,9 +44,19 @@ pub enum OperationJson {
         src_id: usize,
         target_id: usize,
     },
+    MoveToN {
+        src_start: usize,
+        dst_start: usize,
+        count: usize,
+    },
     CopyTo {
         src_id: usize,
         target_id: usize,
+    },
+    CopyToN {
+        src_start: usize,
+        dst_start: usize,
+        count: usize,
     },
     Remove {
         id: usize,
@@ -60,6 +74,10 @@ impl From<&Operation> for OperationJson {
                 list_id: list_id.clone(),
             },
             Operation::EnsureZeroOne { id } => OperationJson::EnsureZero { list_id: vec![*id] },
+            Operation::EnsureZeroRange { start, end } => OperationJson::EnsureZeroRange {
+                start: *start,
+                end: *end,
+            },
             Operation::MultiplyAlpha { id } => OperationJson::MultiplyAlpha { id: *id },
             Operation::MultiplyScalar { scalar, id } => OperationJson::MultiplyScalar {
                 scalar: *scalar,
@@ -103,9 +121,27 @@ impl From<&Operation> for OperationJson {
                 src_id: *src_id,
                 target_id: *target_id,
             },
+            Operation::MoveToN {
+                src_start,
+                dst_start,
+                count,
+            } => OperationJson::MoveToN {
+                src_start: *src_start,
+                dst_start: *dst_start,
+                count: *count,
+            },
             Operation::CopyTo { src_id, target_id } => OperationJson::CopyTo {
                 src_id: *src_id,
                 target_id: *target_id,
+            },
+            Operation::CopyToN {
+                src_start,
+                dst_start,
+                count,
+            } => OperationJson::CopyToN {
+                src_start: *src_start,
+                dst_start: *dst_start,
+                count: *count,
             },
             Operation::Remove { id } => OperationJson::Remove { id: *id },
             Operation::InfoCodedVector { coded_id, data_id } => OperationJson::InfoCodedVector {
@@ -120,6 +156,9 @@ impl From<OperationJson> for Operation {
     fn from(json: OperationJson) -> Self {
         match json {
             OperationJson::EnsureZero { list_id } => Operation::EnsureZero { list_id },
+            OperationJson::EnsureZeroRange { start, end } => {
+                Operation::EnsureZeroRange { start, end }
+            }
             OperationJson::MultiplyAlpha { id } => Operation::MultiplyAlpha { id },
             OperationJson::MultiplyScalar { scalar, id } => {
                 Operation::MultiplyScalar { scalar, id }
@@ -140,7 +179,25 @@ impl From<OperationJson> for Operation {
                 target_id,
             },
             OperationJson::MoveTo { src_id, target_id } => Operation::MoveTo { src_id, target_id },
+            OperationJson::MoveToN {
+                src_start,
+                dst_start,
+                count,
+            } => Operation::MoveToN {
+                src_start,
+                dst_start,
+                count,
+            },
             OperationJson::CopyTo { src_id, target_id } => Operation::CopyTo { src_id, target_id },
+            OperationJson::CopyToN {
+                src_start,
+                dst_start,
+                count,
+            } => Operation::CopyToN {
+                src_start,
+                dst_start,
+                count,
+            },
             OperationJson::Remove { id } => Operation::Remove { id },
             OperationJson::InfoCodedVector { coded_id, data_id } => {
                 Operation::InfoCodedVector { coded_id, data_id }

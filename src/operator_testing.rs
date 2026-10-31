@@ -229,6 +229,9 @@ fn apply_op_to_live_set(live: &mut HashSet<usize>, op: &Operation) {
         Operation::EnsureZeroOne { id } => {
             live.insert(*id);
         }
+        Operation::EnsureZeroRange { start, end } => {
+            live.extend(*start..*end);
+        }
         Operation::MultiplyAlpha { id } | Operation::MultiplyScalar { id, .. } => {
             live.insert(*id);
         }
@@ -270,9 +273,29 @@ fn apply_op_to_live_set(live: &mut HashSet<usize>, op: &Operation) {
             live.remove(src_id);
             live.insert(*target_id);
         }
+        Operation::MoveToN {
+            src_start,
+            dst_start,
+            count,
+        } => {
+            for i in 0..*count {
+                live.remove(&(src_start + i));
+                live.insert(dst_start + i);
+            }
+        }
         Operation::CopyTo { src_id, target_id } => {
             live.insert(*src_id);
             live.insert(*target_id);
+        }
+        Operation::CopyToN {
+            src_start,
+            dst_start,
+            count,
+        } => {
+            for i in 0..*count {
+                live.insert(src_start + i);
+                live.insert(dst_start + i);
+            }
         }
         Operation::Remove { id } => {
             live.remove(id);

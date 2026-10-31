@@ -1,3 +1,6 @@
 target/
 
 Cargo.lock
+
+# Local path overrides for unpublished engine 2.1
+.cargo/

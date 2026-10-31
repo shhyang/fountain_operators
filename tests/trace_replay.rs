@@ -50,6 +50,9 @@ fn encoder_data_ids(trace: &CapturedTrace) -> Vec<usize> {
             fountain_engine::types::Operation::EnsureZeroOne { id } => {
                 ids.insert(*id);
             }
+            fountain_engine::types::Operation::EnsureZeroRange { start, end } => {
+                ids.extend(*start..*end);
+            }
             fountain_engine::types::Operation::MultiplyAlpha { id }
             | fountain_engine::types::Operation::MultiplyScalar { id, .. }
             | fountain_engine::types::Operation::Remove { id } => {
@@ -95,6 +98,21 @@ fn encoder_data_ids(trace: &CapturedTrace) -> Vec<usize> {
             | fountain_engine::types::Operation::CopyTo { src_id, target_id } => {
                 ids.insert(*src_id);
                 ids.insert(*target_id);
+            }
+            fountain_engine::types::Operation::MoveToN {
+                src_start,
+                dst_start,
+                count,
+            }
+            | fountain_engine::types::Operation::CopyToN {
+                src_start,
+                dst_start,
+                count,
+            } => {
+                for i in 0..*count {
+                    ids.insert(src_start + i);
+                    ids.insert(dst_start + i);
+                }
             }
             fountain_engine::types::Operation::InfoCodedVector { data_id, .. } => {
                 ids.insert(*data_id);

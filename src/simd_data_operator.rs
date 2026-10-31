@@ -68,6 +68,18 @@ impl DataOperator for SimdDataOperator {
         self.0.get_vector(data_id)
     }
 
+    fn ensure_zero_range(&mut self, range: std::ops::Range<usize>) {
+        self.0.ensure_zero_range(range);
+    }
+
+    fn move_to_n(&mut self, src_start: usize, dst_start: usize, count: usize) {
+        self.0.move_to_n(src_start, dst_start, count);
+    }
+
+    fn copy_to_n(&mut self, src_start: usize, dst_start: usize, count: usize) {
+        self.0.copy_to_n(src_start, dst_start, count);
+    }
+
     fn execute(&mut self, operation: &Operation) {
         self.0.execute(operation);
     }

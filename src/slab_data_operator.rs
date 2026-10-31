@@ -244,10 +244,33 @@ impl DataOperator for SlabDataOperator {
         self.storage.get_by_id(data_id)
     }
 
+    fn ensure_zero_range(&mut self, range: std::ops::Range<usize>) {
+        for id in range {
+            self.storage.ensure_zero_by_id(id);
+        }
+    }
+
+    fn move_to_n(&mut self, src_start: usize, dst_start: usize, count: usize) {
+        for i in 0..count {
+            self.move_to(src_start + i, dst_start + i);
+        }
+    }
+
+    fn copy_to_n(&mut self, src_start: usize, dst_start: usize, count: usize) {
+        for i in 0..count {
+            self.copy_to(src_start + i, dst_start + i);
+        }
+    }
+
     fn execute(&mut self, operation: &Operation) {
         match operation {
             Operation::EnsureZero { list_id } => self.ensure_zero(list_id),
             Operation::EnsureZeroOne { id } => self.storage.ensure_zero_by_id(*id),
+            Operation::EnsureZeroRange { start, end } => {
+                for id in *start..*end {
+                    self.storage.ensure_zero_by_id(id);
+                }
+            }
             Operation::MultiplyAlpha { id } => self.multiply_alpha(*id),
             Operation::MultiplyScalar { scalar, id } => self.multiply_scalar(*scalar, *id),
             Operation::AddOneToVector { src_id, target_id } => {
@@ -276,7 +299,17 @@ impl DataOperator for SlabDataOperator {
                 target_id,
             } => self.mul_add(*src_id, *scalar, *target_id),
             Operation::MoveTo { src_id, target_id } => self.move_to(*src_id, *target_id),
+            Operation::MoveToN {
+                src_start,
+                dst_start,
+                count,
+            } => self.move_to_n(*src_start, *dst_start, *count),
             Operation::CopyTo { src_id, target_id } => self.copy_to(*src_id, *target_id),
+            Operation::CopyToN {
+                src_start,
+                dst_start,
+                count,
+            } => self.copy_to_n(*src_start, *dst_start, *count),
             Operation::Remove { id } => self.remove(*id),
             Operation::InfoCodedVector { .. } => {}
         }

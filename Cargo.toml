@@ -1,6 +1,6 @@
 [package]
 name = "fountain_operators"
-version = "1.1.0"
+version = "2.0.0"
 edition = "2024"
 authors = ["Shenghao Yang"]
 license = "MIT"
@@ -19,6 +19,7 @@ include = [
     "README.md",
     "LICENSE",
     "LICENSE-MIT",
+    "NOTICE",
     "CHANGELOG.md",
 ]
 
@@ -30,7 +31,7 @@ tooling = []
 simd = ["dep:cpufeatures"]
 
 [dependencies]
-fountain_engine = "2.0.0"
+fountain_engine = "2.1.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.8.5"
