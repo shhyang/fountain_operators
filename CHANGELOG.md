@@ -2,6 +2,21 @@
 
 All notable changes to the [`fountain_operators`](https://github.com/shhyang/fountain_operators) library are documented here.
 
+## [2.2.0] - 2026-11-28
+
+### Added
+
+- `SlabDataOperator::attach_view` / `SlabStorage` external `Bytes` windows.
+- `DataOperator::as_any_mut` override on `SlabDataOperator`.
+- `view_bytes_for_id` / `bytes_for_id` / `materialize_as_bytes_view` so callers can
+  export attached views zero-copy and promote exclusive slots to `Bytes` views.
+- `bytes` dependency for attached-view owners.
+
+### Changed
+
+- Depends on `fountain_engine` **2.2.0** (GitHub tag `v2.2.0` until crates.io catches up).
+- View-aware XOR paths materialize destinations / copy from attached sources.
+
 ## [2.0.0] - 2026-10-31
 
 ### Added

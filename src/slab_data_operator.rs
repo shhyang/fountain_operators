@@ -3,9 +3,11 @@
 
 //! [`DataOperator`] backed by contiguous [`SlabStorage`].
 
+use bytes::Bytes;
 use fountain_engine::algebra::finite_field::GF256;
 use fountain_engine::traits::DataOperator;
 use fountain_engine::types::{GF2_FIELD_POLY, Operation};
+use std::any::Any;
 
 use crate::gf_kernels::{GfBlockKernel, default_kernel};
 use crate::slab_storage::SlabStorage;
@@ -64,6 +66,34 @@ impl SlabDataOperator {
         &mut self.storage
     }
 
+    /// Bind an external byte window as the payload for `data_id` (no copy).
+    pub fn attach_view(&mut self, data_id: usize, owner: Bytes, offset: usize, len: usize) {
+        assert_eq!(
+            len,
+            self.storage.vector_len(),
+            "attach_view len {len} must match operator vector_len {}",
+            self.storage.vector_len()
+        );
+        self.storage.attach_view(data_id, owner, offset);
+    }
+
+    /// Zero-copy `Bytes` when `data_id` is an attached view.
+    #[must_use]
+    pub fn view_bytes_for_id(&self, data_id: usize) -> Option<Bytes> {
+        self.storage.view_bytes_for_id(data_id)
+    }
+
+    /// `Bytes` for `data_id` (view slice or copied slab slot).
+    #[must_use]
+    pub fn bytes_for_id(&self, data_id: usize) -> Bytes {
+        self.storage.bytes_for_id(data_id)
+    }
+
+    /// Promote a slab slot to an attached `Bytes` view (no-op if already a view).
+    pub fn materialize_as_bytes_view(&mut self, data_id: usize) -> Bytes {
+        self.storage.materialize_as_bytes_view(data_id)
+    }
+
     fn ensure_zero(&mut self, list_id: &[usize]) {
         for &id in list_id {
             self.storage.ensure_zero_by_id(id);
@@ -75,13 +105,13 @@ impl SlabDataOperator {
             .gf256
             .as_ref()
             .expect("GF(256) is not set on SlabDataOperator");
-        let slot = self.storage.slot_for_id(vector_id);
+        let slot = self.storage.ensure_id_exists(vector_id);
         self.kernel
             .mul_alpha_inplace(gf, self.storage.slot_slice_mut(slot));
     }
 
     fn multiply_scalar(&mut self, scalar: u8, vector_id: usize) {
-        let slot = self.storage.slot_for_id(vector_id);
+        let slot = self.storage.ensure_id_exists(vector_id);
         match scalar {
             0 => self.storage.slot_slice_mut(slot).fill(0),
             1 => {}
@@ -96,102 +126,53 @@ impl SlabDataOperator {
         }
     }
 
+    fn xor_id_into(&mut self, src_id: usize, target_id: usize) {
+        if src_id == target_id {
+            return;
+        }
+        let target_slot = self.storage.ensure_id_exists(target_id);
+        if self.storage.is_view(src_id) {
+            let src = self.storage.get_by_id(src_id).to_vec();
+            self.kernel
+                .xor_inplace(self.storage.slot_slice_mut(target_slot), &src);
+            return;
+        }
+        let Some(src_slot) = self.storage.slot_for_id_opt(src_id) else {
+            return;
+        };
+        if src_slot == target_slot {
+            return;
+        }
+        let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
+        self.kernel.xor_inplace(dst, src);
+    }
+
     fn add_to_vector(&mut self, list_id: &[usize], target_id: usize) {
-        let target_slot = self.storage.slot_for_id(target_id);
-        match list_id.len() {
-            0 => {}
-            1 => {
-                if let Some(src_slot) = self.storage.slot_for_id_opt(list_id[0]) {
-                    if src_slot != target_slot {
-                        let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
-                        self.kernel.xor_inplace(dst, src);
-                    }
-                }
-            }
-            2 => {
-                let s0 = list_id[0];
-                let s1 = list_id[1];
-                if s0 == s1 {
-                    if let Some(src_slot) = self.storage.slot_for_id_opt(s0) {
-                        if src_slot != target_slot {
-                            let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
-                            self.kernel.xor_inplace(dst, src);
-                        }
-                    }
-                    return;
-                }
-                let s0_slot = self.storage.slot_for_id_opt(s0);
-                let s1_slot = self.storage.slot_for_id_opt(s1);
-                if let (Some(s0_slot), Some(s1_slot)) = (s0_slot, s1_slot) {
-                    if s0_slot == target_slot {
-                        let (dst, src) = self.storage.get_pair_mut(target_slot, s1_slot);
-                        self.kernel.xor_inplace(dst, src);
-                    } else if s1_slot == target_slot {
-                        let (dst, src) = self.storage.get_pair_mut(target_slot, s0_slot);
-                        self.kernel.xor_inplace(dst, src);
-                    } else {
-                        self.storage.xor_two_slots(target_slot, s0_slot, s1_slot);
-                    }
-                }
-            }
-            3 => {
-                let s0 = list_id[0];
-                let s1 = list_id[1];
-                let s2 = list_id[2];
-                if let (Some(s0_slot), Some(s1_slot), Some(s2_slot)) = (
-                    self.storage.slot_for_id_opt(s0),
-                    self.storage.slot_for_id_opt(s1),
-                    self.storage.slot_for_id_opt(s2),
-                ) {
-                    self.storage
-                        .xor_three_slots(target_slot, s0_slot, s1_slot, s2_slot);
-                }
-            }
-            _ => {
-                for &id in list_id {
-                    if let Some(src_slot) = self.storage.slot_for_id_opt(id) {
-                        if src_slot != target_slot {
-                            let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
-                            self.kernel.xor_inplace(dst, src);
-                        }
-                    }
-                }
-            }
+        let _ = self.storage.ensure_id_exists(target_id);
+        for &id in list_id {
+            self.xor_id_into(id, target_id);
         }
     }
 
     fn broadcast_add(&mut self, source_id: usize, target_ids: &[usize]) {
-        let src_slot = self.storage.slot_for_id(source_id);
         for &target_id in target_ids {
-            let target_slot = self.storage.slot_for_id(target_id);
-            if src_slot == target_slot {
-                continue;
-            }
-            let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
-            self.kernel.xor_inplace(dst, src);
+            self.xor_id_into(source_id, target_id);
         }
     }
 
     fn mul_add(&mut self, source_id: usize, scalar: u8, target_id: usize) {
-        let target_slot = self.storage.slot_for_id(target_id);
-        let src_slot = self.storage.slot_for_id(source_id);
+        let target_slot = self.storage.ensure_id_exists(target_id);
         match scalar {
             0 => self.storage.slot_slice_mut(target_slot).fill(0),
             1 => self.add_to_vector(&[source_id], target_id),
             _ => {
+                let src = self.storage.get_by_id(source_id).to_vec();
                 let gf = self
                     .gf256
                     .as_ref()
                     .expect("GF(256) is not set on SlabDataOperator");
-                if src_slot == target_slot {
-                    let dst = self.storage.slot_slice_mut(target_slot);
-                    for b in dst.iter_mut() {
-                        *b ^= gf.mul_lookup(scalar, *b);
-                    }
-                } else {
-                    let (dst, src) = self.storage.get_pair_mut(target_slot, src_slot);
-                    self.kernel.mul_add_inplace(gf, dst, src, scalar);
-                }
+                let dst = self.storage.slot_slice_mut(target_slot);
+                self.kernel.mul_add_inplace(gf, dst, &src, scalar);
             }
         }
     }
@@ -210,6 +191,15 @@ impl SlabDataOperator {
 }
 
 impl DataOperator for SlabDataOperator {
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        Some(self)
+    }
+
+    fn alias_to(&mut self, src_id: usize, target_id: usize) -> bool {
+        self.storage.alias_id(src_id, target_id);
+        true
+    }
+
     fn config_finite_field(&mut self, pp: u16) {
         if pp == GF2_FIELD_POLY {
             self.gf256 = None;

@@ -3,7 +3,14 @@
 
 //! Contiguous byte slab with `data_id → slot` mapping (raptorq-style layout).
 
+use bytes::Bytes;
 use std::collections::HashMap;
+
+#[derive(Clone, Debug)]
+struct AttachedView {
+    owner: Bytes,
+    offset: usize,
+}
 
 /// One `Vec<u8>` backing store; symbol `slot` occupies `[slot * vector_len .. (slot + 1) * vector_len)`.
 ///
@@ -15,6 +22,8 @@ pub struct SlabStorage {
     vector_len: usize,
     num_slots: usize,
     data_id_to_slot: HashMap<usize, usize>,
+    /// External payload windows (`data_id → owner+offset`); takes precedence over slab slots.
+    data_id_to_view: HashMap<usize, AttachedView>,
     /// Reserved for future reuse; not used for allocation while matching Vec golden behavior.
     #[allow(dead_code)]
     free_slots: Vec<usize>,
@@ -28,6 +37,7 @@ impl SlabStorage {
             vector_len,
             num_slots: 0,
             data_id_to_slot: HashMap::new(),
+            data_id_to_view: HashMap::new(),
             free_slots: Vec::new(),
         }
     }
@@ -44,7 +54,56 @@ impl SlabStorage {
 
     #[must_use]
     pub fn contains_id(&self, data_id: usize) -> bool {
-        self.data_id_to_slot.contains_key(&data_id)
+        self.data_id_to_view.contains_key(&data_id) || self.data_id_to_slot.contains_key(&data_id)
+    }
+
+    #[must_use]
+    pub fn is_view(&self, data_id: usize) -> bool {
+        self.data_id_to_view.contains_key(&data_id)
+    }
+
+    /// Zero-copy `Bytes` slice when `data_id` is an attached view.
+    #[must_use]
+    pub fn view_bytes_for_id(&self, data_id: usize) -> Option<Bytes> {
+        self.data_id_to_view.get(&data_id).map(|view| {
+            view.owner
+                .slice(view.offset..view.offset + self.vector_len)
+        })
+    }
+
+    /// `Bytes` for `data_id`: view slice (zero-copy) or a copy of a slab slot.
+    #[must_use]
+    pub fn bytes_for_id(&self, data_id: usize) -> Bytes {
+        if let Some(bytes) = self.view_bytes_for_id(data_id) {
+            return bytes;
+        }
+        Bytes::copy_from_slice(self.get_by_id(data_id))
+    }
+
+    /// Ensure `data_id` is an attached `Bytes` view. Views are returned as-is; slab slots
+    /// are copied into a fresh `Bytes` and rebound so later exports are zero-copy.
+    pub fn materialize_as_bytes_view(&mut self, data_id: usize) -> Bytes {
+        if let Some(bytes) = self.view_bytes_for_id(data_id) {
+            return bytes;
+        }
+        let bytes = Bytes::copy_from_slice(self.get_by_id(data_id));
+        self.attach_view(data_id, bytes.clone(), 0);
+        bytes
+    }
+
+    /// Bind `owner[offset..offset+vector_len)` as the payload for `data_id` (no copy).
+    pub fn attach_view(&mut self, data_id: usize, owner: Bytes, offset: usize) {
+        let end = offset
+            .checked_add(self.vector_len)
+            .expect("attach_view range overflow");
+        assert!(
+            end <= owner.len(),
+            "attach_view range [{offset}..{end}) exceeds owner length {}",
+            owner.len()
+        );
+        self.data_id_to_slot.remove(&data_id);
+        self.data_id_to_view
+            .insert(data_id, AttachedView { owner, offset });
     }
 
     #[must_use]
@@ -61,6 +120,9 @@ impl SlabStorage {
 
     /// Borrows the payload for a mapped `data_id`.
     pub fn get_by_id(&self, data_id: usize) -> &[u8] {
+        if let Some(view) = self.data_id_to_view.get(&data_id) {
+            return &view.owner[view.offset..view.offset + self.vector_len];
+        }
         let slot = *self
             .data_id_to_slot
             .get(&data_id)
@@ -77,12 +139,14 @@ impl SlabStorage {
             src.len(),
             self.vector_len
         );
+        self.data_id_to_view.remove(&data_id);
         let slot = self.ensure_id_exists(data_id);
         self.slot_slice_mut(slot).copy_from_slice(src);
     }
 
     /// Zeros an existing slot or allocates a new zeroed slot for `data_id`.
     pub fn ensure_zero_by_id(&mut self, data_id: usize) {
+        self.data_id_to_view.remove(&data_id);
         let slot = if let Some(&slot) = self.data_id_to_slot.get(&data_id) {
             self.zero_slot(slot);
             slot
@@ -94,6 +158,12 @@ impl SlabStorage {
 
     /// Returns the slot for `data_id`, allocating a zeroed slot if missing.
     pub fn ensure_id_exists(&mut self, data_id: usize) -> usize {
+        if let Some(view) = self.data_id_to_view.remove(&data_id) {
+            let payload = view.owner[view.offset..view.offset + self.vector_len].to_vec();
+            let slot = self.append_zero_slot(data_id);
+            self.slot_slice_mut(slot).copy_from_slice(&payload);
+            return slot;
+        }
         if let Some(&slot) = self.data_id_to_slot.get(&data_id) {
             slot
         } else {
@@ -103,6 +173,9 @@ impl SlabStorage {
 
     /// Unmaps `data_id` only (slot bytes are retained), matching `VecDataOperater::remove`.
     pub fn remove_id(&mut self, data_id: usize) {
+        if self.data_id_to_view.remove(&data_id).is_some() {
+            return;
+        }
         if self.data_id_to_slot.remove(&data_id).is_none() {
             panic!("Vector with ID {data_id} does not exist");
         }
@@ -114,11 +187,35 @@ impl SlabStorage {
         if src_id == target_id {
             return;
         }
+        if let Some(view) = self.data_id_to_view.remove(&src_id) {
+            self.data_id_to_slot.remove(&target_id);
+            self.data_id_to_view.insert(target_id, view);
+            return;
+        }
         let slot = *self
             .data_id_to_slot
             .get(&src_id)
             .unwrap_or_else(|| panic!("Vector with ID {src_id} does not exist"));
         self.data_id_to_slot.remove(&src_id);
+        self.data_id_to_view.remove(&target_id);
+        self.data_id_to_slot.insert(target_id, slot);
+    }
+
+    /// Alias `target_id` to the same backing as `src_id` (both remain mapped).
+    pub fn alias_id(&mut self, src_id: usize, target_id: usize) {
+        if src_id == target_id {
+            return;
+        }
+        if let Some(view) = self.data_id_to_view.get(&src_id).cloned() {
+            self.data_id_to_slot.remove(&target_id);
+            self.data_id_to_view.insert(target_id, view);
+            return;
+        }
+        let slot = *self
+            .data_id_to_slot
+            .get(&src_id)
+            .unwrap_or_else(|| panic!("Vector with ID {src_id} does not exist"));
+        self.data_id_to_view.remove(&target_id);
         self.data_id_to_slot.insert(target_id, slot);
     }
 
@@ -127,16 +224,10 @@ impl SlabStorage {
         if src_id == target_id {
             return;
         }
-        let src_slot = *self
-            .data_id_to_slot
-            .get(&src_id)
-            .unwrap_or_else(|| panic!("Vector with ID {src_id} does not exist"));
+        let payload = self.get_by_id(src_id).to_vec();
+        self.data_id_to_view.remove(&target_id);
         let target_slot = self.ensure_id_exists(target_id);
-        let len = self.vector_len;
-        let src_start = src_slot * len;
-        let target_start = target_slot * len;
-        let payload = self.data[src_start..src_start + len].to_vec();
-        self.data[target_start..target_start + len].copy_from_slice(&payload);
+        self.slot_slice_mut(target_slot).copy_from_slice(&payload);
     }
 
     #[inline]
@@ -308,5 +399,28 @@ mod tests {
         slab.slot_slice_mut(1).copy_from_slice(&[4, 5, 6]);
         slab.xor_slots(1, 0);
         assert_eq!(slab.slot_slice(1), &[5, 7, 5]);
+    }
+
+    #[test]
+    fn view_bytes_for_id_is_zero_copy_slice() {
+        let mut slab = SlabStorage::new(4);
+        let owner = Bytes::from_static(&[9, 10, 11, 12, 13, 14]);
+        slab.attach_view(7, owner.clone(), 1);
+        let got = slab.view_bytes_for_id(7).unwrap();
+        assert_eq!(&got[..], &[10, 11, 12, 13]);
+        assert_eq!(got.as_ptr(), owner[1..].as_ptr());
+        assert!(slab.view_bytes_for_id(0).is_none());
+    }
+
+    #[test]
+    fn materialize_as_bytes_view_promotes_exclusive_slot() {
+        let mut slab = SlabStorage::new(4);
+        slab.insert_by_id(3, &[1, 2, 3, 4]);
+        assert!(!slab.is_view(3));
+        let first = slab.materialize_as_bytes_view(3);
+        assert_eq!(&first[..], &[1, 2, 3, 4]);
+        assert!(slab.is_view(3));
+        let second = slab.view_bytes_for_id(3).unwrap();
+        assert_eq!(first.as_ptr(), second.as_ptr());
     }
 }

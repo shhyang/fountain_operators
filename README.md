@@ -4,6 +4,13 @@ High-performance [`DataOperator`](https://docs.rs/fountain_engine/latest/fountai
 
 **Default build:** portable scalar kernels only (`SlabDataOperator` + `default_kernel()`). SIMD (AVX2 / NEON) and `SimdDataOperator` require `--features simd`.
 
+## What's new in 2.2
+
+- `SlabDataOperator::attach_view` — bind external `Bytes` windows without copying
+- `view_bytes_for_id` / `bytes_for_id` / `materialize_as_bytes_view` for `Bytes` export
+- `DataOperator::as_any_mut` on `SlabDataOperator` (downcast escape hatch for attach)
+- Requires `fountain_engine` **2.2.0**
+
 ## Status
 
 | Phase | Component | Status |
@@ -20,19 +27,20 @@ See the [GitHub repository](https://github.com/shhyang/fountain_operators) for d
 
 ## Dependency
 
-Requires **`fountain_engine` 2.1+**:
+Requires **`fountain_engine` 2.2.0** (GitHub tag until crates.io has it):
 
 ```toml
 [dependencies]
-fountain_engine = "2.1.0"
-fountain_operators = "2.0.0"
+fountain_engine = { git = "https://github.com/shhyang/fountain_engine.git", tag = "v2.2.0" }
+fountain_operators = { git = "https://github.com/shhyang/fountain_operators.git", tag = "v2.2.0" }
 # optional:
-# fountain_operators = { version = "2.0.0", features = ["simd"] }
+# fountain_operators = { git = "https://github.com/shhyang/fountain_operators.git", tag = "v2.2.0", features = ["simd"] }
 ```
 
 ## Usage
 
 ```rust
+use bytes::Bytes;
 use fountain_engine::traits::DataOperator;
 use fountain_operators::{replay_operations, default_kernel, GfBlockKernel, SlabDataOperator};
 
@@ -44,13 +52,18 @@ let kernel = default_kernel();
 let gf = fountain_engine::algebra::finite_field::GF256::new_with_primitive_polynomial(0x11D);
 let mut dst = vec![1u8, 2, 3];
 kernel.xor_inplace(&mut dst, &[4, 5, 6]);
+
+// Zero-copy attach of an external payload window
+let mut op = SlabDataOperator::new(4);
+let owner = Bytes::from_static(&[9, 10, 11, 12, 13, 14]);
+op.attach_view(7, owner, 1, 4);
 ```
 
 ## Testing
 
 ```bash
-cargo test -p fountain_operators
-cargo test -p fountain_operators --features simd
+cargo test
+cargo test --features simd
 ```
 
 Differential tests compare `SlabDataOperator` / `SimdDataOperator` against `VecDataOperater` on the same random operation stream (GF2 and GF256).
@@ -59,16 +72,13 @@ Differential tests compare `SlabDataOperator` / `SimdDataOperator` against `VecD
 
 ```bash
 # Regenerate committed traces (optional: --features raptor_q)
-cargo run -p fountain_operators --example capture_traces --release
+cargo run --example capture_traces --release
 
 # Criterion (Layer 1–2)
-cargo bench -p fountain_operators --features bench
+cargo bench --features bench
 
 # JSONL report (Layer 2: replay_wall_ms + e2e_wall_ms)
-cargo run -p fountain_operators --example operators_benchmark --release
-
-# Full local workflow
-./fountain_operators/scripts/compare_operators.sh
+cargo run --example operators_benchmark --release
 ```
 
 Traces live in `bench_data/traces/`. Layer 1 replays **encoder** ops (precoding + encoding) from the delayed `Encoder::new` log.
@@ -92,35 +102,24 @@ Traces live in `bench_data/traces/`. Layer 1 replays **encoder** ops (precoding 
 LUTs are built from session [`GF256`](fountain_engine) (`mul_lookup`), not raptorq `Octet` tables.
 `default_kernel()` is always portable; `SimdDataOperator` uses `select_kernel()`.
 
-## End-to-end examples (Raptor crates)
+## End-to-end benchmarks for RFC codecs
 
-The published Raptor scheme crates ship **performance examples** that exercise `SlabDataOperator` and `SimdDataOperator` alongside `fountain_utility::VecDataOperater`. They use [`real_symbol_benchmark`](https://docs.rs/fountain_utility/latest/fountain_utility/) to compare on-the-fly vs deferred encode/decode wall times at realistic symbol sizes.
+`fountain_scheme` provides RFC codecs under `fountain_scheme::rfc`. Benchmark with `SlabDataOperator` / `SimdDataOperator` alongside `fountain_utility::VecDataOperater` using [`real_symbol_benchmark`](https://docs.rs/fountain_utility/latest/fountain_utility/).
 
-Add this crate as a **dev-dependency** (Git; not on Crates.io):
+| RFC codec | Scheme type | Benchmark shape |
+|-----------|-------------|-----------------|
+| RFC 6330 RaptorQ | `fountain_scheme::rfc::rq::RaptorQSysCode` | padded codec @ K = 5008; symbol sizes 128 and 1500 |
+| RFC 5053 Raptor-10 | `fountain_scheme::rfc::r10::Raptor10SysCode` | systematic codec @ k = 5000; symbol sizes 128 and 1500 |
 
 ```toml
+[dependencies]
+fountain_engine = { git = "https://github.com/shhyang/fountain_engine.git", tag = "v2.2.0" }
+fountain_scheme = { git = "https://github.com/shhyang/fountain_scheme.git", tag = "v2.2.1" }
+fountain_utility = { git = "https://github.com/shhyang/fountain_utility.git", tag = "v2.2.0" }
+
 [dev-dependencies]
-fountain_operators = { git = "https://github.com/shhyang/fountain_operators", features = ["simd"] }
+fountain_operators = { git = "https://github.com/shhyang/fountain_operators.git", tag = "v2.2.0", features = ["simd"] }
 ```
-
-Then run from a checkout of the Raptor crate:
-
-| Example | Crate | What it benchmarks |
-|---------|-------|-------------------|
-| [`raptor_q_performance`](https://github.com/wutongabc/fountain_raptor_q/blob/main/examples/raptor_q_performance.rs) | [`fountain_raptor_q`](https://github.com/wutongabc/fountain_raptor_q) | RFC 6330 RaptorQ; padded codec @ K = 5008; symbol sizes 128 and 1500 |
-| [`raptor_10_performance`](https://github.com/wutongabc/fountain_raptor_10/blob/main/examples/raptor_10_performance.rs) | [`fountain_raptor_10`](https://github.com/wutongabc/fountain_raptor_10) | RFC 5053 Raptor-10; systematic codec @ k = 5000; symbol sizes 128 and 1500 |
-
-```bash
-# RaptorQ (clone fountain_raptor_q, then from its root)
-cargo run --example raptor_q_performance --release
-
-# Raptor-10 (clone fountain_raptor_10, then from its root)
-cargo run --example raptor_10_performance --release
-```
-
-Each example builds operator factories for `VecDataOperater`, `SlabDataOperator`, and `SimdDataOperator`, then prints a comparison table via `print_real_symbol_benchmark_table`. See the example sources for `OperatorFactory` wiring and `RealSymbolBenchConfig` setup.
-
-**Note:** These crates depend on `fountain_engine` **2.1+**, `fountain_utility` **2.0+** (EncodingPlan / 2.1 utility comes later), and the matching scheme crate. The operators crate remains **experimental**; API may change.
 
 ## License
 
@@ -129,4 +128,3 @@ MIT License. See [LICENSE](LICENSE).
 AI / machine-learning training on this code requires a separate license
 from the copyright holder; see [NOTICE](NOTICE). That notice does not
 change the MIT grant for ordinary use, modification, and redistribution.
-

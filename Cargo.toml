@@ -1,6 +1,6 @@
 [package]
 name = "fountain_operators"
-version = "2.0.0"
+version = "2.2.0"
 edition = "2024"
 authors = ["Shenghao Yang"]
 license = "MIT"
@@ -31,15 +31,18 @@ tooling = []
 simd = ["dep:cpufeatures"]
 
 [dependencies]
-fountain_engine = "2.1.0"
+# GitHub-first until crates.io has fountain_engine 2.2.0.
+fountain_engine = { git = "https://github.com/shhyang/fountain_engine.git", tag = "v2.2.0" }
+bytes = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.8.5"
 cpufeatures = { version = "0.2", optional = true }
 
 [dev-dependencies]
-fountain_utility = "2.0.0"
-fountain_scheme = "2.0.0"
+# Local siblings for publish-tree tests; switch to git/crates tags when those land.
+fountain_utility = { path = "../fountain_utility", version = "2.2.0" }
+fountain_scheme = { path = "../fountain_scheme", version = "2.2.1" }
 
 [lints.clippy]
 collapsible_if = "allow"
