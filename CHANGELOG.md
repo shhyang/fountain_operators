@@ -2,6 +2,12 @@
 
 All notable changes to the [`fountain_operators`](https://github.com/shhyang/fountain_operators) library are documented here.
 
+## [2.2.1] - 2026-11-28
+
+### Changed
+
+- Depends on `fountain_engine` **2.2.1** via crates.io (no git dependency).
+
 ## [2.2.0] - 2026-11-28
 
 ### Added
@@ -14,7 +20,7 @@ All notable changes to the [`fountain_operators`](https://github.com/shhyang/fou
 
 ### Changed
 
-- Depends on `fountain_engine` **2.2.0** (GitHub tag `v2.2.0` until crates.io catches up).
+- Depends on `fountain_engine` **2.2.0**.
 - View-aware XOR paths materialize destinations / copy from attached sources.
 
 ## [2.0.0] - 2026-10-31
