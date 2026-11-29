@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use fountain_engine::traits::DataOperator;
 use fountain_operators::{replay_operations, CapturedTrace, SlabDataOperator, SimdDataOperator};
-use fountain_utility::VecDataOperater;
+use fountain_operators::VecDataOperater;
 
 pub fn bench_data_traces_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bench_data/traces")

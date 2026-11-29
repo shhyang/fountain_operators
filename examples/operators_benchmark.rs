@@ -17,7 +17,7 @@ use fountain_operators::{
 use fountain_operators::SimdDataOperator;
 use fountain_scheme::validation::pseudo_rand::XorShift64;
 use fountain_scheme::RandomLTCode;
-use fountain_utility::VecDataOperater;
+use fountain_operators::VecDataOperater;
 
 const WARMUP: usize = 2;
 const SAMPLES: usize = 12;

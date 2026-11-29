@@ -118,7 +118,7 @@ pub fn roundtrip_on_the_fly<C: CodeScheme + Clone>(
 /// Delayed encoder log + replay on `make_operator`, then decode using replayed coded payloads.
 ///
 /// Coded-vector bytes for the channel are taken from a reference on-the-fly run with
-/// `reference_factory` (typically [`VecDataOperater`](fountain_utility::VecDataOperater)).
+/// `reference_factory` (typically [`VecDataOperater`](crate::VecDataOperater)).
 ///
 /// `field_pp` must match the scheme HDPC field ([`GF2_FIELD_POLY`](fountain_engine::types::GF2_FIELD_POLY)
 /// or e.g. `0x11D` for RQ-style HDPC). It is applied before replay because `config_finite_field`

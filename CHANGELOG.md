@@ -2,6 +2,17 @@
 
 All notable changes to the [`fountain_operators`](https://github.com/shhyang/fountain_operators) library are documented here.
 
+## [2.3.0] - 2026-11-29
+
+### Added
+
+- **`VecDataOperater`** golden in-memory operator (moved from `fountain_utility`).
+
+### Changed
+
+- Depends on `fountain_engine` **2.3.0**.
+- `SlabDataOperator` remains the Conet-style storage backend.
+
 ## [2.2.1] - 2026-11-28
 
 ### Changed

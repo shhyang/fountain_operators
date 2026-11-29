@@ -5,7 +5,7 @@ use fountain_engine::traits::DataOperator;
 use fountain_operators::SlabDataOperator;
 #[cfg(feature = "simd")]
 use fountain_operators::SimdDataOperator;
-use fountain_utility::VecDataOperater;
+use fountain_operators::VecDataOperater;
 
 pub fn make_vec_operator(symbol_size: usize) -> Box<dyn DataOperator> {
     Box::new(VecDataOperater::new(symbol_size))

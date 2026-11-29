@@ -14,7 +14,7 @@ use crate::slab_storage::SlabStorage;
 
 /// Slab-backed operator: one contiguous buffer, `data_id → slot` map.
 ///
-/// Operation semantics match [`VecDataOperater`](fountain_utility::VecDataOperater) (golden reference).
+/// Operation semantics match [`VecDataOperater`](crate::VecDataOperater) (golden reference).
 /// Uses the portable kernel via [`default_kernel()`]; see [`SimdDataOperator`](crate::simd_data_operator::SimdDataOperator) for SIMD.
 pub struct SlabDataOperator {
     storage: SlabStorage,

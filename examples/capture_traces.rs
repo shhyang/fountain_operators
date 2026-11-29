@@ -16,7 +16,7 @@ use fountain_operators::{
 };
 use fountain_scheme::validation::pseudo_rand::XorShift64;
 use fountain_scheme::{BinaryHDPCLTCode, HDPCLTCode, RandomLTCode};
-use fountain_utility::VecDataOperater;
+use fountain_operators::VecDataOperater;
 
 fn vec_factory(symbol_size: usize) -> Box<dyn DataOperator> {
     Box::new(VecDataOperater::new(symbol_size))

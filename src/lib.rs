@@ -14,6 +14,8 @@
 pub mod gf_kernels;
 pub mod slab_data_operator;
 pub mod slab_storage;
+/// Golden in-memory [`DataOperator`](fountain_engine::traits::DataOperator) (`Vec<Vec<u8>>`).
+pub mod vec_data_operater;
 #[cfg(feature = "simd")]
 pub mod simd_data_operator;
 #[cfg(feature = "tooling")]
@@ -39,6 +41,7 @@ pub use gf_kernels::NeonKernel;
 pub use simd_data_operator::SimdDataOperator;
 pub use slab_data_operator::SlabDataOperator;
 pub use slab_storage::SlabStorage;
+pub use vec_data_operater::VecDataOperater;
 #[cfg(feature = "tooling")]
 pub use bench_report::{median_ms, throughput_mib_s, BenchRecord};
 #[cfg(feature = "tooling")]

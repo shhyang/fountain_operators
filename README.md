@@ -4,6 +4,11 @@ High-performance [`DataOperator`](https://docs.rs/fountain_engine/latest/fountai
 
 **Default build:** portable scalar kernels only (`SlabDataOperator` + `default_kernel()`). SIMD (AVX2 / NEON) and `SimdDataOperator` require `--features simd`.
 
+## What's new in 2.3.0
+
+- Owns golden **`VecDataOperater`** (moved from `fountain_utility`)
+- Requires `fountain_engine` **2.3.0**
+
 ## What's new in 2.2
 
 - `SlabDataOperator::attach_view` — bind external `Bytes` windows without copying
@@ -27,14 +32,14 @@ See the [GitHub repository](https://github.com/shhyang/fountain_operators) for d
 
 ## Dependency
 
-Requires **`fountain_engine` 2.2.0** (GitHub tag until crates.io has it):
+Requires **`fountain_engine` 2.3.0**:
 
 ```toml
 [dependencies]
-fountain_engine = { git = "https://github.com/shhyang/fountain_engine.git", tag = "v2.2.0" }
-fountain_operators = { git = "https://github.com/shhyang/fountain_operators.git", tag = "v2.2.0" }
+fountain_engine = "2.3.0"
+fountain_operators = "2.3.0"
 # optional:
-# fountain_operators = { git = "https://github.com/shhyang/fountain_operators.git", tag = "v2.2.0", features = ["simd"] }
+# fountain_operators = { version = "2.3.0", features = ["simd"] }
 ```
 
 ## Usage
@@ -104,7 +109,7 @@ LUTs are built from session [`GF256`](fountain_engine) (`mul_lookup`), not rapto
 
 ## End-to-end benchmarks for RFC codecs
 
-`fountain_scheme` provides RFC codecs under `fountain_scheme::rfc`. Benchmark with `SlabDataOperator` / `SimdDataOperator` alongside `fountain_utility::VecDataOperater` using [`real_symbol_benchmark`](https://docs.rs/fountain_utility/latest/fountain_utility/).
+`fountain_scheme` provides RFC codecs under `fountain_scheme::rfc`. Benchmark with `SlabDataOperator` / `SimdDataOperator` alongside this crate’s `VecDataOperater` using [`real_symbol_benchmark`](https://docs.rs/fountain_utility/latest/fountain_utility/).
 
 | RFC codec | Scheme type | Benchmark shape |
 |-----------|-------------|-----------------|

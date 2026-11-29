@@ -309,7 +309,7 @@ mod tests {
     use super::*;
     use crate::SlabDataOperator;
     use fountain_engine::types::Operation;
-    use fountain_utility::VecDataOperater;
+    use crate::VecDataOperater;
 
     fn fresh_pair(len: usize, pp: u16) -> (VecDataOperater, VecDataOperater) {
         (

@@ -14,7 +14,7 @@ struct AttachedView {
 
 /// One `Vec<u8>` backing store; symbol `slot` occupies `[slot * vector_len .. (slot + 1) * vector_len)`.
 ///
-/// Slot allocation matches [`VecDataOperater`](fountain_utility::VecDataOperater): new IDs always
+/// Slot allocation matches [`VecDataOperater`](crate::VecDataOperater): new IDs always
 /// get a fresh slot at the end. [`Self::remove_id`] only unmaps the ID (bytes may remain in the slab).
 #[derive(Debug)]
 pub struct SlabStorage {

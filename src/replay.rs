@@ -18,7 +18,7 @@ pub fn replay_operations(operator: &mut dyn DataOperator, ops: &[Operation]) {
 mod tests {
     use super::*;
     use fountain_engine::types::Operation;
-    use fountain_utility::VecDataOperater;
+    use crate::VecDataOperater;
 
     #[test]
     fn replay_matches_direct_execute() {
